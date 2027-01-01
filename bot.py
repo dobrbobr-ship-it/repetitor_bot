@@ -40,6 +40,8 @@ from database import (
     cancel_booking,
     add_slot,
     get_schedule,
+    get_free_slots,
+    delete_free_slot,
     get_all_bookings,
     get_student_bookings,
     get_all_students,
@@ -583,9 +585,14 @@ async def schedule_handler(message: Message):
                 f"   Ученик: {name}\n"
             )
 
+    
     keyboard = InlineKeyboardMarkup(
         inline_keyboard=[
             [
+                InlineKeyboardButton(
+                    text="🟢 Свободные слоты",
+                    callback_data="show_free_slots"
+                ),
                 InlineKeyboardButton(
                     text="⚫ Закрытые слоты",
                     callback_data="show_closed_slots"
@@ -594,10 +601,138 @@ async def schedule_handler(message: Message):
         ]
     )
 
+
     await message.answer(
         response,
         reply_markup=keyboard
     )
+
+
+@dp.callback_query(F.data == "show_free_slots")
+async def show_free_slots_handler(callback: CallbackQuery):
+    if callback.from_user.id != ADMIN_ID:
+        await callback.answer("У тебя нет доступа.", show_alert=True)
+        return
+
+    slots = get_free_slots()
+
+    if not slots:
+        await callback.message.answer("Свободных слотов нет.")
+        await callback.answer()
+        return
+
+    text = "🟢 Свободные слоты:\n\n"
+    keyboard_rows = []
+
+    for slot_id, date, time in slots:
+        formatted_date = datetime.strptime(
+            date, "%Y-%m-%d"
+        ).strftime("%d.%m.%Y")
+
+        text += f"📅 {formatted_date} — {time}\n"
+
+        keyboard_rows.append([
+            InlineKeyboardButton(
+                text=f"🗑 Удалить {formatted_date} {time}",
+                callback_data=f"delete_free_slot:{slot_id}"
+            )
+        ])
+
+    keyboard = InlineKeyboardMarkup(
+        inline_keyboard=keyboard_rows
+    )
+
+    await callback.message.answer(
+        text,
+        reply_markup=keyboard
+    )
+
+    await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("delete_free_slot:"))
+async def confirm_delete_free_slot_handler(callback: CallbackQuery):
+    if callback.from_user.id != ADMIN_ID:
+        await callback.answer("У тебя нет доступа.", show_alert=True)
+        return
+
+    slot_id = int(callback.data.split(":")[1])
+
+    keyboard = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="Да, удалить",
+                    callback_data=f"confirm_delete_slot:{slot_id}"
+                ),
+                InlineKeyboardButton(
+                    text="Отмена",
+                    callback_data="cancel_delete_slot"
+                )
+            ]
+        ]
+    )
+
+    await callback.message.answer(
+        "Ты действительно хочешь удалить этот свободный слот?",
+        reply_markup=keyboard
+    )
+
+    await callback.answer()
+
+
+@dp.callback_query(F.data == "cancel_delete_slot")
+async def cancel_delete_slot_handler(callback: CallbackQuery):
+    if callback.from_user.id != ADMIN_ID:
+        await callback.answer("У тебя нет доступа.", show_alert=True)
+        return
+
+    await callback.message.edit_text("Удаление отменено.")
+    await callback.answer()
+
+
+
+@dp.callback_query(F.data.startswith("confirm_delete_slot:"))
+async def confirm_delete_slot_handler(callback: CallbackQuery):
+    if callback.from_user.id != ADMIN_ID:
+        await callback.answer("У тебя нет доступа.", show_alert=True)
+        return
+
+    try:
+        slot_id = int(callback.data.split(":")[1])
+    except (ValueError, IndexError):
+        await callback.answer("Некорректный ID слота.", show_alert=True)
+        return
+
+    result = delete_free_slot(slot_id)
+
+    if result == "success":
+        await callback.message.edit_text(
+            "🗑 Свободный слот успешно удалён."
+        )
+
+    elif result == "not_found":
+        await callback.message.edit_text(
+            "Этот слот уже не найден."
+        )
+
+    elif result == "not_free":
+        await callback.message.edit_text(
+            "Этот слот больше не является свободным."
+        )
+
+    elif result == "has_booking":
+        await callback.message.edit_text(
+            "Нельзя удалить слот с активной или завершённой записью."
+        )
+
+    else:
+        await callback.message.edit_text(
+            "Не удалось удалить слот. Попробуй ещё раз."
+        )
+
+    await callback.answer()
+
 
 
 @dp.callback_query(F.data == "show_closed_slots")
