@@ -211,7 +211,7 @@ async def start_handler(message: Message):
         )
     else:
         await message.answer(
-            "Привет! Добро пожаловать!",
+            "Здравствуйте! Рады вас видеть!",
             reply_markup=main_keyboard
         )
 
